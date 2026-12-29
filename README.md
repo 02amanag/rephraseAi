@@ -55,7 +55,8 @@ Fix grammar and Keep style never change the layout. The others may add a list or
 
 ### Without the mouse
 
-Your last style is already selected when the popup opens, so this is enough:
+Your last style is already selected (✓) when the popup opens, and the line under the styles
+always says what Enter does next. So this is enough:
 **Super+R → Enter → Enter → Ctrl+V**
 
 | Key | What it does |

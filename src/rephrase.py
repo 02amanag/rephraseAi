@@ -23,10 +23,6 @@ import x11
 ICON = "accessories-text-editor-symbolic"
 
 
-HINT_DRAFT = "Enter: rephrase"
-HINT_RESULT = "Enter: copy and close\nCtrl+Enter: replace"
-
-
 class Popup(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Rephrase", icon_name="rephrase")
@@ -52,6 +48,8 @@ class Popup(Gtk.ApplicationWindow):
             button.get_parent().set_can_focus(False)
             self.tones[key] = button
         box.pack_start(flow, False, False, 0)
+        self.hint = Gtk.Label(xalign=0.5, wrap=True, justify=Gtk.Justification.CENTER)
+        box.pack_start(self.hint, False, False, 0)
         self.mark_tone()
 
         self.output = self.add_text(box, "Result")
@@ -59,7 +57,7 @@ class Popup(Gtk.ApplicationWindow):
 
         row = Gtk.Box(spacing=8)
         self.spinner = Gtk.Spinner()
-        self.status = Gtk.Label(label=HINT_DRAFT, xalign=0, wrap=True, max_width_chars=30)
+        self.status = Gtk.Label(xalign=0, wrap=True, max_width_chars=30)
         self.copy_button = Gtk.Button(label="Copy")
         self.copy_button.connect("clicked", self.on_copy)
         self.replace_button = Gtk.Button(label="Replace")
@@ -156,21 +154,37 @@ class Popup(Gtk.ApplicationWindow):
 
     def on_input_changed(self, *_):
         self.stop_job()
-        self.status.set_text(HINT_DRAFT)
+        self.status.set_text("")
         self.output.get_buffer().set_text("")
         self.update_buttons()
 
     def mark_tone(self):
         for key, button in self.tones.items():
+            selected = key == self.config["tone"]
             style = button.get_style_context()
-            (style.add_class if key == self.config["tone"] else style.remove_class)("suggested-action")
+            (style.add_class if selected else style.remove_class)("suggested-action")
+            button.set_label(("✓ " if selected else "") + backend.TONES[key][0])
+
+    def update_hint(self):
+        """Say what Enter will do next."""
+        tone = f"<b>{GLib.markup_escape_text(backend.TONES[self.config['tone']][0])}</b>"
+        if self.job:
+            hint = f"Rewriting with {tone}…"
+        elif self.text_of(self.output).strip():
+            hint = "Press <b>Enter</b> to copy and close"
+            if self.target:
+                hint += ", or <b>Ctrl+Enter</b> to replace"
+        elif self.text_of(self.input).strip():
+            hint = f"Press <b>Enter</b> to rephrase with {tone}"
+        else:
+            hint = f"Type or paste text, then press <b>Enter</b> to rephrase with {tone}"
+        self.hint.set_markup(hint)
 
     def update_buttons(self):
         ready = bool(self.text_of(self.output).strip()) and self.job is None
         self.copy_button.set_sensitive(ready)
         self.replace_button.set_sensitive(ready and bool(self.target))
-        for button in self.tones.values():
-            button.set_sensitive(bool(self.text_of(self.input).strip()))
+        self.update_hint()
 
     def stop_job(self):
         if self.job:
@@ -179,9 +193,8 @@ class Popup(Gtk.ApplicationWindow):
         self.spinner.stop()
 
     def rephrase(self, tone):
-        text = self.text_of(self.input).strip()
-        if not text:
-            return
+        """Select the tone, and rewrite the draft with it if there is one."""
+        self.input.grab_focus()  # so that Enter does the next step, not this button again
         self.stop_job()
         if tone != self.config["tone"]:
             self.config["tone"] = tone
@@ -191,7 +204,11 @@ class Popup(Gtk.ApplicationWindow):
                 pass  # only the remembered tone is lost
             self.mark_tone()
         self.output.get_buffer().set_text("")
-        self.status.set_text("Rewriting…")
+        self.status.set_text("")
+        text = self.text_of(self.input).strip()
+        if not text:
+            self.update_buttons()
+            return
         self.spinner.start()
         self.job = backend.Job(text, tone, dict(self.config))
         self.update_buttons()
@@ -210,7 +227,7 @@ class Popup(Gtk.ApplicationWindow):
     def finish(self, job, result, error):
         if job is self.job:  # otherwise a newer request has taken over
             self.stop_job()
-            self.status.set_text(error or HINT_RESULT)
+            self.status.set_text(error or "")
             self.output.get_buffer().set_text(result or "")
             self.update_buttons()
         return False
