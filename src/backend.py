@@ -5,11 +5,16 @@ import shutil
 import subprocess
 import tempfile
 
+WINDOWS = os.name == "nt"
 CONFIG_DIR = os.path.join(
-    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "rephrase")
+    os.environ.get("APPDATA" if WINDOWS else "XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+    "rephrase")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
-DEFAULTS = {"model": "claude-opus-5-6", "effort": "low", "tone": "fix"}
+DEFAULTS = {"model": "claude-opus-5-6", "effort": "low", "tone": "fix",
+            "hotkey": "Ctrl+Alt+R"}  # hotkey: Windows only, on GNOME install.sh sets it
 TIMEOUT_SECONDS = 60
+# Without this, a console window flashes up on Windows for every rewrite.
+NO_CONSOLE = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
 
 # key -> (button label, instruction, whether the layout may change)
 TONES = {
@@ -73,7 +78,12 @@ def save_config(config):
 
 def find_claude():
     # Desktop shortcuts do not get the shell's PATH.
-    for path in (shutil.which("claude"), os.path.expanduser("~/.local/bin/claude")):
+    if WINDOWS:
+        paths = (shutil.which("claude.exe"), os.path.expanduser(r"~\.local\bin\claude.exe"),
+                 shutil.which("claude.cmd"), os.path.expandvars(r"%APPDATA%\npm\claude.cmd"))
+    else:
+        paths = (shutil.which("claude"), os.path.expanduser("~/.local/bin/claude"))
+    for path in paths:
         if path and os.access(path, os.X_OK):
             return path
     raise RephraseError("The claude command was not found. Install Claude Code first.")
@@ -90,6 +100,13 @@ class Job:
     def cancel(self):
         self.cancelled = True
         if self._process and self._process.poll() is None:
+            self._kill()
+
+    def _kill(self):
+        if WINDOWS:  # claude.cmd starts more processes, so end them all
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(self._process.pid)],
+                           capture_output=True, creationflags=NO_CONSOLE)
+        else:
             self._process.kill()
 
     def run(self):
@@ -99,28 +116,41 @@ class Job:
             instruction=instruction, language=language,
             layout=FIT_LAYOUT if may_change_layout else KEEP_LAYOUT,
             greetings="" if self.tone == "email" else ", and no greetings")
+        claude = find_claude()
+        # In a file, because claude.cmd cannot take an argument of several lines.
+        # It is closed before claude starts: Windows locks open files.
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="\n", prefix="rephrase-",
+                                         suffix=".txt", delete=False) as f:
+            f.write(system)
+        try:
+            out, err = self._ask(claude, f.name)
+        finally:
+            os.unlink(f.name)
+        return parse_reply(out, err)
+
+    def _ask(self, claude, system_file):
         command = [
-            find_claude(), "-p", "--output-format", "json",
+            claude, "-p", "--output-format", "json",
             "--model", self.config["model"], "--effort", self.config["effort"],
-            "--system-prompt", system, "--tools", "", "--strict-mcp-config",
+            "--system-prompt-file", system_file, "--tools", "", "--strict-mcp-config",
             "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
         ]
         try:
             # The text goes in on stdin, so that it does not show in the process list.
             self._process = subprocess.Popen(
                 command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, text=True, encoding="utf-8", cwd=tempfile.gettempdir())
+                stderr=subprocess.PIPE, text=True, encoding="utf-8", cwd=tempfile.gettempdir(),
+                creationflags=NO_CONSOLE)
             if self.cancelled:
-                self._process.kill()
-            out, err = self._process.communicate(
+                self._kill()
+            return self._process.communicate(
                 f"<message>\n{self.text}\n</message>", timeout=TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
-            self._process.kill()
+            self._kill()
             self._process.communicate()
             raise RephraseError("Claude took too long. Check your connection and try again.")
         except OSError as e:
             raise RephraseError(f"Could not run claude: {e}")
-        return parse_reply(out, err)
 
 
 def parse_reply(out, err):

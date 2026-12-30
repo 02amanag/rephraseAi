@@ -1,7 +1,7 @@
 # Rephrase
 
-Fix or change the tone of any text on your Ubuntu desktop, without opening a chat tab.
-Select text, press **Super+R**, pick a tone, and put the result back where it came from.
+Fix or change the tone of any text on your Ubuntu or Windows desktop, without opening a chat tab.
+Select text, press **Super+R** (**Ctrl+Alt+R** on Windows), pick a tone, and put the result back where it came from.
 
 ![The Rephrase popup, with a draft, eight tone buttons and the rewritten text](docs/screenshot.png)
 
@@ -11,7 +11,7 @@ Select text, press **Super+R**, pick a tone, and put the result back where it ca
 - Keeps your language: Hindi stays Hindi, and Hinglish stays Hinglish
 - Uses your Claude Code login, so there is no API key to set up
 
-## Install
+## Install on Ubuntu
 
 You need:
 
@@ -34,6 +34,31 @@ the top-bar icon now and at every login.
 | Use another shortcut | `REPHRASE_KEY='<Control><Alt>r' ./install.sh` |
 | Update | `git pull && ./install.sh` |
 | Remove everything | `./uninstall.sh` |
+
+## Install on Windows
+
+> The Windows version is new and still being tested.
+
+You need 64-bit Windows 10 (1809 or later) or 11, and [Claude Code](https://code.claude.com), installed and
+logged in.
+
+1. Open the latest **windows** run on this repository's Actions tab, and download **RephraseSetup**.
+2. Unzip it and run `RephraseSetup.exe`. It needs no administrator rights.
+3. Windows may warn about an unknown publisher, because the installer is not signed. Choose
+   **More info**, then **Run anyway**.
+
+Rephrase is then in the Start menu and the tray, and starts when you sign in. To remove it, use
+Settings → Apps. To build the installer yourself, run `packaging\windows\build.ps1`.
+
+How Windows differs:
+
+- The shortcut is **Ctrl+Alt+R**, because Windows uses Win+R itself. To change it, set `"hotkey"`
+  in the settings file, for example `"Ctrl+Shift+F9"`.
+- Windows cannot hand over selected text directly, so Rephrase presses Ctrl+C for you and then
+  puts your clipboard back. It does not do this in terminals, where Ctrl+C stops programs. It
+  cannot recognise a terminal inside another app, such as VS Code, so copy and paste there.
+- If you open the popup from the tray, use Copy: Rephrase then does not know where to paste.
+- Rephrase cannot read from or paste into apps that run as administrator.
 
 ## Use
 
@@ -74,25 +99,28 @@ Anthropic through your Claude login, and counts towards your plan's usage. Rephr
 
 ## Settings
 
-To change the model, edit `~/.config/rephrase/config.json`, then quit Rephrase from its top-bar
-menu and open it again:
+To change the model, edit `~/.config/rephrase/config.json` (`%APPDATA%\rephrase\config.json` on
+Windows), then quit Rephrase from its icon's menu and open it again:
 
 ```json
 {"model": "claude-sonnet-5-6", "effort": "low"}
 ```
 
-To change the tones, edit `TONES` in `src/backend.py` and run `./install.sh`.
+To change the tones, edit `TONES` in `src/backend.py`, then install or build again.
 
 ## How it works
 
 | File | What it does |
 |---|---|
-| `src/rephrase.py` | The popup, the top-bar icon and the command line (GTK 3) |
+| `src/rephrase.py` | Ubuntu: the popup, the top-bar icon and the command line (GTK 3) |
+| `src/rephrase_qt.py` | Windows: the same, with Qt. It also runs on Linux, for testing |
+| `src/desktop_windows.py`, `src/desktop_linux.py` | What the Qt popup needs from each system: shortcut, selection, focus and paste |
 | `src/backend.py` | The tones, the prompt and the call to the `claude` command |
-| `src/x11.py` | Finds the active window and presses Ctrl+V for Replace |
-| `install.sh`, `uninstall.sh` | Set everything up for your user, and undo it |
+| `src/x11.py` | Linux: finds the active window and presses Ctrl+V for Replace |
+| `install.sh`, `uninstall.sh` | Ubuntu: set everything up for your user, and undo it |
+| `packaging/windows` | Builds the Windows installer |
 
-Super+R runs `rephrase.py --selection`, which hands over to the copy that is already running. It
+On Ubuntu, Super+R runs `rephrase.py --selection`, which hands over to the copy that is already running. It
 reads the selected text, and asks Claude for a rewrite only once you choose a style or press Enter.
 
 ## Tests
@@ -100,8 +128,11 @@ reads the selected text, and asks Claude for a rewrite only once you choose a st
 ```bash
 python3 tests/test_backend.py          # offline
 python3 tests/test_backend.py --live   # also sends sample texts to Claude
+
+pip install -r requirements.txt
+python3 tests/test_desktop.py          # drives the Qt popup with real key presses for a few seconds
 ```
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). The Windows build also includes [other software](THIRD_PARTY.md).

@@ -1,0 +1,2 @@
+# For the Qt version (Windows). The Ubuntu version needs nothing from here.
+PySide6-Essentials==6.12.1
