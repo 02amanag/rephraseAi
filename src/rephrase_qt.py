@@ -346,7 +346,9 @@ class App(QObject):
             self.popup.job.cancel()
         self.tray.hide()
         self.server.close()
-        QApplication.quit()
+        self.popup.hide()
+        # Not quit(): that can hang on an open window that refuses to close, as the popup does.
+        QApplication.exit(0)
 
 
 def tell_running(name, command):

@@ -206,6 +206,17 @@ try:
     wait(lambda: second.poll() is not None, 10)
     check("a second start opens the running copy",
           second.returncode == 0 and wait(popup.isVisible, 2))
+    # A real copy, under another name, that is told to quit with its popup open.
+    script = os.path.join(sys.path[0], "rephrase_qt.py")
+    environment = dict(os.environ, LOGNAME=name)
+    copy = subprocess.Popen([sys.executable, script], env=environment)
+    try:
+        wait(lambda: r.tell_running(f"rephrase-{name}", "--background"), 10)
+        wait(lambda: False, 1)
+        subprocess.run([sys.executable, script, "--quit"], env=environment, timeout=20)
+        check("quits with the popup open", wait(lambda: copy.poll() is not None, 5))
+    finally:
+        copy.kill()
 finally:
     process.kill()
     process.wait()

@@ -43,6 +43,7 @@ You need 64-bit Windows 10 (1809 or later) or 11, and [Claude Code](https://code
 logged in.
 
 1. Open the latest **windows** run on this repository's Actions tab, and download **RephraseSetup**.
+   You need to be signed in to GitHub.
 2. Unzip it and run `RephraseSetup.exe`. It needs no administrator rights.
 3. Windows may warn about an unknown publisher, because the installer is not signed. Choose
    **More info**, then **Run anyway**.
@@ -57,6 +58,8 @@ How Windows differs:
 - Windows cannot hand over selected text directly, so Rephrase presses Ctrl+C for you and then
   puts your clipboard back. It does not do this in terminals, where Ctrl+C stops programs. It
   cannot recognise a terminal inside another app, such as VS Code, so copy and paste there.
+- Some editors, such as VS Code, copy the whole line when nothing is selected, so the popup may
+  open with that line.
 - If you open the popup from the tray, use Copy: Rephrase then does not know where to paste.
 - Rephrase cannot read from or paste into apps that run as administrator.
 

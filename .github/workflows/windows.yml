@@ -19,23 +19,33 @@ jobs:
         run: |
           function Run($file, $arguments) {
             $p = Start-Process $file $arguments -PassThru
+            $null = $p.Handle  # without this, ExitCode can be empty
             if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "$file did not finish" }
-            $p.ExitCode
+            if ($p.ExitCode -ne 0) { throw "$file $arguments failed with '$($p.ExitCode)'" }
           }
+          function WaitUntil($what, $seconds, $condition) {
+            for ($i = 0; $i -lt $seconds; $i++) {
+              if (& $condition) { return }
+              Start-Sleep 1
+            }
+            throw "not true in time: $what"
+          }
+          $running = { [bool](Get-Process Rephrase -ErrorAction SilentlyContinue) }
           $app = "$env:LOCALAPPDATA\Programs\Rephrase"
           $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
-          if (Run "dist\RephraseSetup.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART") { throw "install failed" }
-          $code = Run "$app\Rephrase.exe" "--self-test self-test.txt"
-          Get-Content self-test.txt
-          if ($code) { throw "self-test failed" }
-          (Get-ItemProperty $key).Rephrase
+          Run "dist\RephraseSetup.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+          try { Run "$app\Rephrase.exe" "--self-test self-test.txt" }
+          finally { Get-Content self-test.txt -ErrorAction SilentlyContinue }
           if (-not (Get-ItemProperty $key).Rephrase) { throw "not set to start at sign-in" }
+          Start-Process "$app\Rephrase.exe"
+          Start-Sleep 5
+          if (-not (& $running)) { throw "does not keep running" }
+          Run "$app\Rephrase.exe" "--quit"
+          WaitUntil "quits with the popup open" 10 { -not (& $running) }
           Start-Process "$app\Rephrase.exe" "--background"
           Start-Sleep 5
-          if (-not (Get-Process Rephrase -ErrorAction SilentlyContinue)) { throw "does not keep running" }
-          if (Run "$app\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART") { throw "uninstall failed" }
-          Start-Sleep 3
-          if (Test-Path "$app\Rephrase.exe") { throw "files left behind" }
+          Run "$app\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+          WaitUntil "uninstalled" 30 { -not (Test-Path "$app\Rephrase.exe") }
           if ((Get-ItemProperty $key).Rephrase) { throw "still starts at sign-in" }
       - uses: actions/upload-artifact@v4
         with:
