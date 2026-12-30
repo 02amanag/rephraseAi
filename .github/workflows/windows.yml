@@ -13,6 +13,38 @@ jobs:
       - run: python tests/test_backend.py
       - name: Popup, shortcut, selection and Replace
         run: python tests/test_desktop.py popup.png
+      - name: Install with Python, check and uninstall
+        run: |
+          function Check($what, $ok) { if (-not $ok) { throw "FAILED $what" }; "ok     $what" }
+          function Setup { python install_windows.py @args; if ($LASTEXITCODE -ne 0) { throw "setup $args failed" } }
+          $home_ = "$env:LOCALAPPDATA\RephraseApp"
+          $lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Rephrase.lnk"
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          $running = { [bool](Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" |
+            Where-Object CommandLine -like "*rephrase_qt.py*") }
+          Setup
+          Start-Sleep 5
+          Check "running after install" (& $running)
+          $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+          Check "Start menu entry" ($s.TargetPath -eq "$home_\venv\Scripts\pythonw.exe" -and $s.Arguments -like "*rephrase_qt.py*")
+          Check "shortcut icon" ($s.IconLocation -like "*rephrase.ico*")
+          Check "starts at sign-in" ((Get-ItemProperty $key).Rephrase -like "*--background")
+          & "$home_\venv\Scripts\python.exe" "$home_\app\src\rephrase_qt.py" --quit
+          Start-Sleep 3
+          Check "quits" (-not (& $running))
+          & "$home_\venv\Scripts\python.exe" "$home_\app\src\rephrase_qt.py" --self-test python-self-test.txt
+          $code = $LASTEXITCODE
+          Get-Content python-self-test.txt
+          Check "self-test" ($code -eq 0)
+          Invoke-Item $lnk
+          Start-Sleep 5
+          Check "opens from the Start menu entry" (& $running)
+          Setup --no-autostart
+          Start-Sleep 5
+          Check "update over a running copy" (& $running)
+          Check "no longer starts at sign-in" (-not (Get-ItemProperty $key).Rephrase)
+          Setup --uninstall
+          Check "uninstalled" (-not (& $running) -and -not (Test-Path $home_) -and -not (Test-Path $lnk))
       - run: choco install innosetup -y --no-progress
       - run: ./packaging/windows/build.ps1
       - name: Install, check and uninstall

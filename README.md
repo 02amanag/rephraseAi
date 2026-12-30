@@ -42,14 +42,35 @@ the top-bar icon now and at every login.
 You need 64-bit Windows 10 (1809 or later) or 11, and [Claude Code](https://code.claude.com), installed and
 logged in.
 
-1. Open the latest **windows** run on this repository's Actions tab, and download **RephraseSetup**.
-   You need to be signed in to GitHub.
-2. Unzip it and run `RephraseSetup.exe`. It needs no administrator rights.
-3. Windows may warn about an unknown publisher, because the installer is not signed. Choose
-   **More info**, then **Run anyway**.
+1. In PowerShell, install [Python](https://www.python.org) if you do not have it, then open a new
+   PowerShell window:
 
-Rephrase is then in the Start menu and the tray, and starts when you sign in. To remove it, use
-Settings → Apps. To build the installer yourself, run `packaging\windows\build.ps1`.
+   ```powershell
+   winget install Python.Python.3.12
+   ```
+
+2. Download and install Rephrase:
+
+   ```powershell
+   cd $HOME
+   curl.exe -Lo rephrase.zip https://github.com/02amanag/rephraseAi/archive/refs/heads/windows.zip
+   tar -xf rephrase.zip
+   cd rephraseAi-windows
+   py install_windows.py
+   ```
+
+Rephrase is then in the Start menu and the tray, and starts when you sign in. It needs no
+administrator rights. In that same folder:
+
+| To | Run |
+|---|---|
+| Install without starting at sign-in | `py install_windows.py --no-autostart` |
+| Update | Step 2 again |
+| Remove everything | `py install_windows.py --uninstall` |
+
+There is also an installer, `RephraseSetup.exe`, in the **windows** runs on the Actions tab (you need
+to be signed in to GitHub). It is not signed, so Smart App Control blocks it, and other PCs warn
+about an unknown publisher. To build it yourself, run `packaging\windows\build.ps1`.
 
 How Windows differs:
 
@@ -121,7 +142,8 @@ To change the tones, edit `TONES` in `src/backend.py`, then install or build aga
 | `src/backend.py` | The tones, the prompt and the call to the `claude` command |
 | `src/x11.py` | Linux: finds the active window and presses Ctrl+V for Replace |
 | `install.sh`, `uninstall.sh` | Ubuntu: set everything up for your user, and undo it |
-| `packaging/windows` | Builds the Windows installer |
+| `install_windows.py` | Windows: set everything up for your user, and undo it |
+| `packaging/windows` | Builds the `.exe` installer |
 
 On Ubuntu, Super+R runs `rephrase.py --selection`, which hands over to the copy that is already running. It
 reads the selected text, and asks Claude for a rewrite only once you choose a style or press Enter.

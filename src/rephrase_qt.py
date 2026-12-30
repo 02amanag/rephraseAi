@@ -385,6 +385,9 @@ def self_test(path):
 
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else "--open"
+    if WINDOWS:  # otherwise the taskbar shows the icon of Python
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("io.github.rephrase.Rephrase")
     qt = QApplication(sys.argv[:1])
     qt.setApplicationName("rephrase")
     qt.setWindowIcon(icon())
