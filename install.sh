@@ -21,7 +21,7 @@ if ! /usr/bin/python3 -c 'import gi; gi.require_version("Gtk", "3.0"); gi.requir
   exit 1
 fi
 if ! command -v claude >/dev/null && [ ! -x "$HOME/.local/bin/claude" ]; then
-  echo "Note: Claude Code was not found. Install it and log in before you use Rephrase." >&2
+  echo "Note: Claude Code was not found. Install it, or add an API key when Rephrase opens." >&2
 fi
 
 mkdir -p "$app" "$icons" "$data/applications"

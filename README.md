@@ -9,7 +9,7 @@ Select text, press **Super+R** (**Ctrl+Alt+R** on Windows), pick a tone, and put
 - Eight styles: Fix grammar, Keep style, Professional, Friendly, Polite, Shorter, Email, To English
 - Turns items into bullet points, and steps into a numbered list, when that reads better
 - Keeps your language: Hindi stays Hindi, and Hinglish stays Hinglish
-- Uses your Claude Code login, so there is no API key to set up
+- Uses your own Claude Code sign-in or your own Anthropic API key, whichever you choose in Settings
 
 ## Install on Ubuntu
 
@@ -17,7 +17,7 @@ You need:
 
 - Ubuntu with GNOME, in an **X11** session. On Wayland, choose "Ubuntu on Xorg" at the login screen.
   Tested on Ubuntu 22.04.
-- [Claude Code](https://code.claude.com), installed and logged in
+- [Claude Code](https://code.claude.com), signed in, or an [Anthropic API key](https://platform.claude.com)
 
 Then, in a copy of this repository:
 
@@ -39,8 +39,8 @@ the top-bar icon now and at every login.
 
 > The Windows version is new and still being tested.
 
-You need 64-bit Windows 10 (1809 or later) or 11, and [Claude Code](https://code.claude.com), installed and
-logged in.
+You need 64-bit Windows 10 (1809 or later) or 11, and either [Claude Code](https://code.claude.com),
+signed in, or an [Anthropic API key](https://platform.claude.com).
 
 1. In PowerShell, install [Python](https://www.python.org) if you do not have it, then open a new
    PowerShell window:
@@ -84,6 +84,22 @@ How Windows differs:
 - If you open the popup from the tray, use Copy: Rephrase then does not know where to paste.
 - Rephrase cannot read from or paste into apps that run as administrator.
 
+## Connect to Claude
+
+If Rephrase finds nothing to use, Settings opens the first time you open the popup. To change your
+choice later, click **Settings** in the popup or in the icon's menu.
+
+| Choice | What you need | Who pays |
+|---|---|---|
+| Claude Code | Claude Code on this computer. Run `claude auth login` in a terminal to sign in | Counts towards your Claude plan |
+| API key | A key from [platform.claude.com](https://platform.claude.com). Claude Code is not needed | Anthropic bills your API account, separately from any plan |
+
+Rephrase checks your choice when you save it. This cannot tell whether an API account has credit left.
+
+Your API key is stored in the `api-key` file next to the settings file, and is sent only to Anthropic.
+On Windows it is encrypted for your Windows user. On Ubuntu it is not encrypted, but only your user can
+read the file. **Remove key** in Settings deletes it, and so does uninstalling.
+
 ## Use
 
 1. Select text in any app and press **Super+R**. You can also click the pencil icon in the top bar,
@@ -119,16 +135,14 @@ always says what Enter does next. So this is enough:
 ## Privacy
 
 Nothing is sent until you choose a style or press Enter. The text in the popup then goes to
-Anthropic through your Claude login, and counts towards your plan's usage. Rephrase keeps no history.
+Anthropic, through Claude Code or with your API key. Rephrase keeps no history.
 
-## Settings
+## Model and tones
 
-To change the model, edit `~/.config/rephrase/config.json` (`%APPDATA%\rephrase\config.json` on
-Windows), then quit Rephrase from its icon's menu and open it again:
-
-```json
-{"model": "claude-sonnet-5-6", "effort": "low"}
-```
+To change the model, quit Rephrase from its icon's menu and open `~/.config/rephrase/config.json`
+(`%APPDATA%\rephrase\config.json` on Windows). Change the `"model"` value, for example to
+`"claude-sonnet-5-6"`, leave the other lines as they are, and open Rephrase again. The file appears
+once you have saved Settings or changed the style.
 
 To change the tones, edit `TONES` in `src/backend.py`, then install or build again.
 
@@ -139,7 +153,7 @@ To change the tones, edit `TONES` in `src/backend.py`, then install or build aga
 | `src/rephrase.py` | Ubuntu: the popup, the top-bar icon and the command line (GTK 3) |
 | `src/rephrase_qt.py` | Windows: the same, with Qt. It also runs on Linux, for testing |
 | `src/desktop_windows.py`, `src/desktop_linux.py` | What the Qt popup needs from each system: shortcut, selection, focus and paste |
-| `src/backend.py` | The tones, the prompt and the call to the `claude` command |
+| `src/backend.py` | The tones, the prompt, the settings and the calls to Claude Code or the API |
 | `src/x11.py` | Linux: finds the active window and presses Ctrl+V for Replace |
 | `install.sh`, `uninstall.sh` | Ubuntu: set everything up for your user, and undo it |
 | `install_windows.py` | Windows: set everything up for your user, and undo it |

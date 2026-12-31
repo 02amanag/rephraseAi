@@ -19,8 +19,9 @@ if not WINDOWS:
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QMenu,
-                               QPlainTextEdit, QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu,
+                               QPlainTextEdit, QPushButton, QRadioButton, QStackedLayout,
+                               QSystemTrayIcon, QVBoxLayout, QWidget)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -67,8 +68,115 @@ class Editor(QPlainTextEdit):
             super().keyPressEvent(event)
 
 
+class Settings(QWidget):
+    """The page where the user chooses between Claude Code and an API key."""
+    checked = Signal(object, str, str)
+
+    def __init__(self, config, close):
+        super().__init__()
+        self.config, self.close_page = config, close
+        self.check = None  # the running check; a new object for each one
+        self.checked.connect(self.finish)
+
+        box = QVBoxLayout(self)
+        box.addWidget(QLabel("<b>How should Rephrase reach Claude?</b>"))
+        self.claude_code = self.add_choice(box, "Claude Code", backend.CLAUDE_CODE_HELP)
+        self.api = self.add_choice(box, "API key", backend.API_KEY_HELP)
+        row = QHBoxLayout()
+        self.key = QLineEdit(echoMode=QLineEdit.Password)
+        self.key.setAccessibleName("API key")
+        self.key.textEdited.connect(lambda: self.api.setChecked(True))
+        self.remove_button = QPushButton("Remove key", clicked=lambda: self.remove())
+        row.addWidget(self.key, 1)
+        row.addWidget(self.remove_button)
+        box.addLayout(row)
+        self.status = QLabel(wordWrap=True, textFormat=Qt.PlainText)
+        box.addWidget(self.status)
+        box.addStretch(1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(QPushButton("Back", clicked=lambda: self.close_page("")))
+        self.save_button = QPushButton("Save", clicked=lambda: self.save())
+        self.save_button.setStyleSheet(GREEN)
+        row.addWidget(self.save_button)
+        box.addLayout(row)
+
+    def add_choice(self, box, label, help_text):
+        button = QRadioButton(label)
+        note = QLabel(help_text, wordWrap=True)
+        note.setContentsMargins(24, 0, 0, 8)
+        box.addWidget(button)
+        box.addWidget(note)
+        return button
+
+    def load(self, message=""):
+        """Show what is saved."""
+        self.stop()
+        self.key.clear()
+        (self.api if self.config["provider"] == "api" else self.claude_code).setChecked(True)
+        self.show_key()
+        self.status.setText(message)
+
+    def show_key(self):
+        """Say whether a key is saved, without showing it."""
+        key = backend.load_key()
+        self.key.setPlaceholderText("Leave empty to keep the saved key" if key else "Paste your API key")
+        self.remove_button.setText(f"Remove key …{key[-4:]}")
+        self.remove_button.setVisible(bool(key))
+
+    def focus(self):
+        (self.key if self.api.isChecked() else self.claude_code).setFocus()
+
+    def stop(self):
+        self.check = None
+        self.save_button.setEnabled(True)
+
+    def save(self):
+        if self.check:
+            return
+        self.check = (object(), "api" if self.api.isChecked() else "claude-code", self.key.text().strip())
+        self.save_button.setEnabled(False)
+        self.status.setText("Checking…")
+        threading.Thread(target=self.work, args=(self.check, self.config["model"]), daemon=True).start()
+
+    def work(self, check, model):
+        note = error = ""
+        try:
+            note = backend.check_provider(check[1], check[2], model)
+        except backend.RephraseError as e:
+            error = str(e)
+        except Exception as e:
+            error = f"Unexpected error: {type(e).__name__}"  # its text could hold the key
+        self.checked.emit(check, note, error)
+
+    def finish(self, check, note, error):
+        if check is not self.check:
+            return  # the user went back
+        self.stop()
+        if not error:
+            try:
+                backend.save_provider(self.config, check[1], check[2])
+            except OSError as e:
+                error = f"Could not save: {e.strerror}"
+        if error:
+            self.status.setText(error)
+            self.focus()
+        else:
+            self.close_page(note or "Settings saved")
+
+    def remove(self):
+        try:
+            backend.delete_key()
+            self.status.setText("Key removed")
+        except OSError as e:
+            self.status.setText(f"Could not remove the key: {e.strerror}")
+        self.key.clear()
+        self.show_key()
+        self.focus()
+
+
 class Popup(QWidget):
-    finished = Signal(object, str, str)
+    finished = Signal(object, str, str, bool)
 
     def __init__(self):
         super().__init__(None, Qt.Window | Qt.WindowStaysOnTopHint)
@@ -79,8 +187,15 @@ class Popup(QWidget):
         self.target = 0  # the window to paste into
         self.finished.connect(self.finish)
 
-        box = QVBoxLayout(self)
-        self.input = self.add_editor(box, "Your text")
+        self.pages = QStackedLayout(self)
+        self.main = QWidget()
+        self.settings = Settings(self.config, self.close_settings)
+        self.pages.addWidget(self.main)
+        self.pages.addWidget(self.settings)
+
+        box = QVBoxLayout(self.main)
+        self.settings_button = QPushButton("Settings", clicked=lambda: self.show_settings())
+        self.input = self.add_editor(box, "Your text", self.settings_button)
         self.input.textChanged.connect(self.on_input_changed)
         grid = QGridLayout()
         self.tones = {}
@@ -107,11 +222,15 @@ class Popup(QWidget):
         self.mark_tone()
         self.update_buttons()
 
-    def add_editor(self, box, title):
+    def add_editor(self, box, title, button=None):
         editor = Editor(self)
         label = QLabel(title)
         label.setBuddy(editor)
-        box.addWidget(label)
+        row = QHBoxLayout()
+        row.addWidget(label, 1)
+        if button:
+            row.addWidget(button)
+        box.addLayout(row)
         box.addWidget(editor, 1)
         return editor
 
@@ -127,16 +246,37 @@ class Popup(QWidget):
             self.target = active
         if text or (text is not None and active != own):
             self.input.setPlainText(text)
+            self.pages.setCurrentWidget(self.main)
+        if backend.needs_setup(self.config) and not self.in_settings():
+            self.show_settings("Choose one to start.")
         self.showNormal()
         self.raise_()
         self.activateWindow()
         if not wait(lambda: desktop.active_window() == own, 0.15):
             desktop.focus(own)
-        self.input.setFocus()
+        self.settings.focus() if self.in_settings() else self.input.setFocus()
         self.update_buttons()
+
+    def in_settings(self):
+        return self.pages.currentWidget() is self.settings
+
+    def show_settings(self, message=""):
+        self.stop_job()
+        self.update_buttons()
+        self.settings.load(message)
+        self.pages.setCurrentWidget(self.settings)
+        self.settings.focus()
+
+    def close_settings(self, message):
+        self.settings.load()  # forgets a key that was typed but not saved
+        self.pages.setCurrentWidget(self.main)
+        self.status.setText(message)
+        self.input.setFocus()
 
     def dismiss(self):
         self.stop_job()
+        if self.in_settings():
+            self.close_settings("")
         self.hide()
         self.update_buttons()
 
@@ -151,6 +291,8 @@ class Popup(QWidget):
     def handle_key(self, event):
         key, modifiers = event.key(), event.modifiers()
         control = bool(modifiers & Qt.ControlModifier)
+        if self.in_settings():
+            return self.handle_settings_key(key, event.isAutoRepeat())
         if key == Qt.Key_Escape:
             self.dismiss()
         elif modifiers & Qt.AltModifier and not control and 0 <= key - Qt.Key_1 < len(self.tones):
@@ -164,6 +306,19 @@ class Popup(QWidget):
                 focus.click()
             elif not event.isAutoRepeat():
                 self.next_step(replace=control)
+        else:
+            return False
+        return True
+
+    def handle_settings_key(self, key, repeated):
+        if key == Qt.Key_Escape:
+            self.close_settings("")
+        elif key in (Qt.Key_Return, Qt.Key_Enter):
+            focus = self.focusWidget()
+            if isinstance(focus, QPushButton):
+                focus.click()
+            elif not repeated:
+                self.settings.save()
         else:
             return False
         return True
@@ -242,20 +397,23 @@ class Popup(QWidget):
 
     def work(self, job):
         result = error = ""
+        setup = False
         try:
             result = job.run()
         except backend.RephraseError as e:
-            error = str(e)
+            error, setup = str(e), isinstance(e, backend.SetupError)
         except Exception as e:
             error = f"Unexpected error: {e}"
-        self.finished.emit(job, result, error)
+        self.finished.emit(job, result, error, setup)
 
-    def finish(self, job, result, error):
+    def finish(self, job, result, error, setup):
         if job is self.job:  # otherwise a newer request has taken over
             self.job = None
             self.status.setText(error)
             self.output.setPlainText(result)
             self.update_buttons()
+            if setup:
+                self.show_settings(error)
 
     def copy(self):
         QApplication.clipboard().setText(self.output.toPlainText())
@@ -297,6 +455,7 @@ class App(QObject):
 
         self.menu = QMenu()
         self.menu.addAction("Open", lambda: self.popup.open())
+        self.menu.addAction("Settings", self.open_settings)
         self.menu.addAction("Quit", self.quit)
         self.tray = QSystemTrayIcon(icon(), self)
         self.tray.setToolTip("Rephrase")
@@ -311,6 +470,10 @@ class App(QObject):
                 "Rephrase", f"{self.hotkey_error} Set another “hotkey” in {backend.CONFIG_PATH}")
         elif WINDOWS:
             self.tray.setToolTip(f"Rephrase ({keys})")
+
+    def open_settings(self):
+        self.popup.show_settings()
+        self.popup.open()
 
     def on_tray(self, reason):
         if reason == QSystemTrayIcon.Trigger:

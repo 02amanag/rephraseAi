@@ -11,6 +11,18 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -q -r requirements.txt
       - run: python tests/test_backend.py
+      - name: Reach Anthropic, which must refuse an invalid key
+        shell: python
+        run: |
+          import sys
+          sys.path.insert(0, "src")
+          import backend
+          try:
+              backend.call_api("sk-ant-invalid", "/v1/models/claude-opus-5-6")
+          except backend.SetupError as e:
+              print("ok", e)
+          else:
+              sys.exit("FAILED an invalid key was accepted")
       - name: Popup, shortcut, selection and Replace
         run: python tests/test_desktop.py popup.png
       - name: Install with Python, check and uninstall
@@ -43,7 +55,10 @@ jobs:
           Start-Sleep 5
           Check "update over a running copy" (& $running)
           Check "no longer starts at sign-in" (-not (Get-ItemProperty $key).Rephrase)
+          $saved = "$env:APPDATA\rephrase\api-key"
+          New-Item $saved -Force -Value "dummy" | Out-Null
           Setup --uninstall
+          Check "saved key removed" (-not (Test-Path $saved))
           Check "uninstalled" (-not (& $running) -and -not (Test-Path $home_) -and -not (Test-Path $lnk))
       - run: choco install innosetup -y --no-progress
       - run: ./packaging/windows/build.ps1
@@ -76,9 +91,12 @@ jobs:
           WaitUntil "quits with the popup open" 10 { -not (& $running) }
           Start-Process "$app\Rephrase.exe" "--background"
           Start-Sleep 5
+          $saved = "$env:APPDATA\rephrase\api-key"
+          New-Item $saved -Force -Value "dummy" | Out-Null
           Run "$app\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
           WaitUntil "uninstalled" 30 { -not (Test-Path "$app\Rephrase.exe") }
           if ((Get-ItemProperty $key).Rephrase) { throw "still starts at sign-in" }
+          if (Test-Path $saved) { throw "the saved key was not removed" }
       - uses: actions/upload-artifact@v4
         with:
           name: RephraseSetup

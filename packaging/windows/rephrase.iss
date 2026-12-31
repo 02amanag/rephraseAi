@@ -38,6 +38,9 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "{app}\Rephrase.exe"; Description: "Start Rephrase"; Flags: nowait postinstall skipifsilent
 
+[UninstallDelete]
+Type: files; Name: "{userappdata}\rephrase\api-key"
+
 [UninstallRun]
 Filename: "{app}\Rephrase.exe"; Parameters: "--quit"; RunOnceId: "QuitRephrase"
 

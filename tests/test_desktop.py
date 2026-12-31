@@ -77,6 +77,7 @@ class FakeJob:
 
 
 r.backend.Job = FakeJob
+r.backend.save_provider(r.backend.load_config(), "api", "sk-ant-test-abcd")
 qt = r.QApplication([])
 qt.setQuitOnLastWindowClosed(False)
 clipboard = qt.clipboard()
@@ -198,6 +199,53 @@ try:
           and popup.focusWidget() is popup.input, popup.hint.text())
     if len(sys.argv) > 1:
         popup.grab().save(sys.argv[1])
+
+    # The settings page
+    checks = []
+
+    def fake_check(provider, key, _model):
+        checks.append((provider, key))
+        time.sleep(0.2)
+        if key == "sk-bad":
+            raise r.backend.RephraseError("not accepted")
+        return ""
+    r.backend.check_provider = fake_check
+    settings = popup.settings
+    popup.input.setPlainText("my draft")
+    popup.settings_button.click()
+    check("settings show the saved choice", popup.in_settings() and settings.api.isChecked()
+          and not settings.key.text() and "abcd" in settings.remove_button.text())
+    if len(sys.argv) > 1:
+        popup.grab().save(sys.argv[1].replace(".png", "-settings.png"))
+    press(own, "alt", "1")
+    check("styles are off in settings", popup.job is None and popup.config["tone"] == "email")
+    settings.key.setText("sk-bad")
+    press(own, "enter")
+    wait(lambda: settings.check is None, 3)
+    check("a refused key is not saved", popup.in_settings() and settings.status.text() == "not accepted"
+          and r.backend.load_key() == "sk-ant-test-abcd", settings.status.text())
+    settings.key.setText("sk-late")
+    press(own, "enter")
+    press(own, "escape")
+    wait(lambda: False, 0.5)
+    check("Esc goes back and saves nothing", not popup.in_settings() and popup.isVisible()
+          and r.backend.load_key() == "sk-ant-test-abcd" and not settings.key.text())
+    popup.settings_button.click()
+    settings.remove_button.click()
+    check("key removed", not r.backend.load_key() and settings.remove_button.isHidden())
+    popup.dismiss()
+    desktop.focus(target)
+    in_front(target)
+    popup.open("fresh selection")
+    check("setup opens by itself", popup.in_settings() and in_front(own))
+    settings.key.setFocus()
+    settings.key.insert("sk-ant-new-wxyz")
+    settings.api.setChecked(True)
+    press(own, "enter")
+    wait(lambda: not popup.in_settings(), 3)
+    check("Enter saves the key and returns to the draft", r.backend.load_key() == "sk-ant-new-wxyz"
+          and popup.input.toPlainText() == "fresh selection" and popup.focusWidget() is popup.input
+          and checks[-1] == ("api", "sk-ant-new-wxyz"), popup.input.toPlainText())
 
     popup.dismiss()
     second = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {sys.path[0]!r});"

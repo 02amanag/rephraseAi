@@ -9,7 +9,7 @@ if [ -f "$app/rephrase.py" ] && gdbus call --session -d org.freedesktop.DBus -o 
   /usr/bin/python3 "$app/rephrase.py" --quit
 fi
 rm -f "$data/applications/rephrase.desktop" "$data/icons/hicolor/scalable/apps/rephrase.svg" \
-  "$config/autostart/rephrase.desktop" "$config/rephrase/config.json" \
+  "$config/autostart/rephrase.desktop" "$config/rephrase/config.json" "$config/rephrase/api-key" \
   "$app/rephrase.py" "$app/backend.py" "$app/x11.py"
 rm -rf "$app/__pycache__"
 rmdir "$app" "$config/rephrase" 2>/dev/null || true

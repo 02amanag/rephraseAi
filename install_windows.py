@@ -109,7 +109,7 @@ def install(autostart):
     subprocess.Popen([p["pythonw"], p["script"]], cwd=p["home"])
     print("Installed. Select text anywhere and press Ctrl+Alt+R, or open Rephrase from the Start menu.")
     if not (shutil.which("claude") or os.path.exists(os.path.expanduser(r"~\.local\bin\claude.exe"))):
-        print("Claude Code was not found. Install it and log in before you use Rephrase:\n"
+        print("Claude Code was not found. Add an API key in Rephrase, or install Claude Code:\n"
               "  irm https://claude.ai/install.ps1 | iex")
 
 
@@ -117,7 +117,8 @@ def uninstall():
     p = paths()
     stop_running(p)
     set_autostart(None)
-    for file in (p["shortcut"], os.path.join(os.environ["APPDATA"], "rephrase", "config.json")):
+    settings = os.path.join(os.environ["APPDATA"], "rephrase")
+    for file in (p["shortcut"], os.path.join(settings, "config.json"), os.path.join(settings, "api-key")):
         if os.path.exists(file):
             os.unlink(file)
     remove_folder(p["home"])

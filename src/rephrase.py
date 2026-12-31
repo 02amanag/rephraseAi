@@ -23,6 +23,116 @@ import x11
 ICON = "accessories-text-editor-symbolic"
 
 
+class Settings(Gtk.Box):
+    """The page where the user chooses between Claude Code and an API key."""
+
+    def __init__(self, config, close):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
+        self.config, self.close_page = config, close
+        self.check = None  # the running check; a new object for each one
+
+        title = Gtk.Label(xalign=0)
+        title.set_markup("<b>How should Rephrase reach Claude?</b>")
+        self.pack_start(title, False, False, 0)
+        self.claude_code = Gtk.RadioButton(label="Claude Code")
+        self.add_choice(self.claude_code, backend.CLAUDE_CODE_HELP)
+        self.api = Gtk.RadioButton(label="API key", group=self.claude_code)
+        self.add_choice(self.api, backend.API_KEY_HELP)
+        row = Gtk.Box(spacing=8)
+        self.key = Gtk.Entry(visibility=False, input_purpose=Gtk.InputPurpose.PASSWORD)
+        self.key.get_accessible().set_name("API key")
+        self.key.connect("changed", lambda entry: entry.get_text() and self.api.set_active(True))
+        self.remove_button = Gtk.Button(label="Remove key", no_show_all=True)
+        self.remove_button.connect("clicked", self.on_remove)
+        row.pack_start(self.key, True, True, 0)
+        row.pack_start(self.remove_button, False, False, 0)
+        self.pack_start(row, False, False, 0)
+        self.status = Gtk.Label(xalign=0, wrap=True, max_width_chars=50)
+        self.pack_start(self.status, False, False, 0)
+        row = Gtk.Box(spacing=8)
+        back = Gtk.Button(label="Back")
+        back.connect("clicked", lambda *_: self.close_page(""))
+        self.save_button = Gtk.Button(label="Save")
+        self.save_button.get_style_context().add_class("suggested-action")
+        self.save_button.connect("clicked", lambda *_: self.save())
+        row.pack_end(self.save_button, False, False, 0)
+        row.pack_end(back, False, False, 0)
+        self.pack_end(row, False, False, 0)
+
+    def add_choice(self, button, help_text):
+        note = Gtk.Label(label=help_text, xalign=0, wrap=True, max_width_chars=50,
+                         margin_start=24, margin_bottom=8)
+        self.pack_start(button, False, False, 0)
+        self.pack_start(note, False, False, 0)
+
+    def load(self, message=""):
+        """Show what is saved."""
+        self.stop()
+        self.key.set_text("")
+        (self.api if self.config["provider"] == "api" else self.claude_code).set_active(True)
+        self.show_key()
+        self.status.set_text(message)
+
+    def show_key(self):
+        """Say whether a key is saved, without showing it."""
+        key = backend.load_key()
+        self.key.set_placeholder_text("Leave empty to keep the saved key" if key else "Paste your API key")
+        self.remove_button.set_label(f"Remove key …{key[-4:]}")
+        self.remove_button.set_visible(bool(key))
+
+    def focus(self):
+        (self.key if self.api.get_active() else self.claude_code).grab_focus()
+
+    def stop(self):
+        self.check = None
+        self.save_button.set_sensitive(True)
+
+    def save(self):
+        if self.check:
+            return
+        self.check = (object(), "api" if self.api.get_active() else "claude-code",
+                      self.key.get_text().strip())
+        self.save_button.set_sensitive(False)
+        self.status.set_text("Checking…")
+        threading.Thread(target=self.work, args=(self.check, self.config["model"]), daemon=True).start()
+
+    def work(self, check, model):
+        note = error = ""
+        try:
+            note = backend.check_provider(check[1], check[2], model)
+        except backend.RephraseError as e:
+            error = str(e)
+        except Exception as e:
+            error = f"Unexpected error: {type(e).__name__}"  # its text could hold the key
+        GLib.idle_add(self.finish, check, note, error)
+
+    def finish(self, check, note, error):
+        if check is not self.check:
+            return False  # the user went back
+        self.stop()
+        if not error:
+            try:
+                backend.save_provider(self.config, check[1], check[2])
+            except OSError as e:
+                error = f"Could not save: {e.strerror}"
+        if error:
+            self.status.set_text(error)
+            self.focus()
+        else:
+            self.close_page(note or "Settings saved")
+        return False
+
+    def on_remove(self, *_):
+        try:
+            backend.delete_key()
+            self.status.set_text("Key removed")
+        except OSError as e:
+            self.status.set_text(f"Could not remove the key: {e.strerror}")
+        self.key.set_text("")
+        self.show_key()
+        self.focus()
+
+
 class Popup(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Rephrase", icon_name="rephrase")
@@ -33,9 +143,15 @@ class Popup(Gtk.ApplicationWindow):
         self.job = None
         self.target = 0  # the window to paste into
 
+        self.pages = Gtk.Stack()
+        self.add(self.pages)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
-        self.add(box)
-        self.input = self.add_text(box, "Your text")
+        self.pages.add_named(box, "main")
+        self.settings = Settings(self.config, self.close_settings)
+        self.pages.add_named(self.settings, "settings")
+        self.settings_button = Gtk.Button(label="Settings")
+        self.settings_button.connect("clicked", lambda *_: self.show_settings())
+        self.input = self.add_text(box, "Your text", self.settings_button)
         self.input.get_buffer().connect("changed", self.on_input_changed)
 
         flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
@@ -68,13 +184,13 @@ class Popup(Gtk.ApplicationWindow):
         row.pack_end(self.replace_button, False, False, 0)
         row.pack_end(self.copy_button, False, False, 0)
         box.pack_start(row, False, False, 0)
-        box.show_all()
+        self.pages.show_all()
 
         self.connect("delete-event", lambda *_: self.dismiss())
         self.connect("key-press-event", self.on_key)
         self.update_buttons()
 
-    def add_text(self, box, title):
+    def add_text(self, box, title, button=None):
         label = Gtk.Label(label=title, xalign=0)
         label.get_style_context().add_class("dim-label")
         view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False, left_margin=8,
@@ -82,7 +198,11 @@ class Popup(Gtk.ApplicationWindow):
         label.set_mnemonic_widget(view)
         scroll = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN)
         scroll.add(view)
-        box.pack_start(label, False, False, 0)
+        row = Gtk.Box()
+        row.pack_start(label, True, True, 0)
+        if button:
+            row.pack_end(button, False, False, 0)
+        box.pack_start(row, False, False, 0)
         box.pack_start(scroll, True, True, 0)
         return view
 
@@ -104,16 +224,37 @@ class Popup(Gtk.ApplicationWindow):
         if text or (text is not None and active != own):
             self.output.get_buffer().set_text("")
             self.input.get_buffer().set_text(text)
+            self.pages.set_visible_child_name("main")
+        if backend.needs_setup(self.config) and not self.in_settings():
+            self.show_settings("Choose one to start.")
         self.realize()
         self.show()
         # With a fresh time from the X server, GNOME focuses the window
         # instead of announcing that it "is ready".
         self.present_with_time(GdkX11.x11_get_server_time(self.get_window()))
-        self.input.grab_focus()
+        self.settings.focus() if self.in_settings() else self.input.grab_focus()
         self.update_buttons()
+
+    def in_settings(self):
+        return self.pages.get_visible_child() is self.settings
+
+    def show_settings(self, message=""):
+        self.stop_job()
+        self.update_buttons()
+        self.settings.load(message)
+        self.pages.set_visible_child_name("settings")
+        self.settings.focus()
+
+    def close_settings(self, message):
+        self.settings.load()  # forgets a key that was typed but not saved
+        self.pages.set_visible_child_name("main")
+        self.status.set_text(message)
+        self.input.grab_focus()
 
     def dismiss(self):
         self.stop_job()
+        if self.in_settings():
+            self.close_settings("")
         self.hide()
         return True
 
@@ -122,6 +263,8 @@ class Popup(Gtk.ApplicationWindow):
         # An input method, such as one for Hindi, may need the key to finish a word.
         if isinstance(focus, Gtk.TextView) and focus.im_context_filter_keypress(event):
             return True
+        if self.in_settings():
+            return self.on_settings_key(event.keyval, focus)
         control = event.state & Gdk.ModifierType.CONTROL_MASK
         if event.keyval == Gdk.KEY_Escape:
             return self.dismiss()
@@ -136,6 +279,17 @@ class Popup(Gtk.ApplicationWindow):
             if isinstance(focus, Gtk.Button) and not control:
                 return False  # press that button
             self.next_step(replace=control)
+            return True
+        return False
+
+    def on_settings_key(self, key, focus):
+        if key == Gdk.KEY_Escape:
+            self.close_settings("")
+            return True
+        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            if isinstance(focus, Gtk.Button) and not isinstance(focus, Gtk.RadioButton):
+                return False  # press that button
+            self.settings.save()
             return True
         return False
 
@@ -216,20 +370,23 @@ class Popup(Gtk.ApplicationWindow):
 
     def work(self, job):
         result = error = None
+        setup = False
         try:
             result = job.run()
         except backend.RephraseError as e:
-            error = str(e)
+            error, setup = str(e), isinstance(e, backend.SetupError)
         except Exception as e:
             error = f"Unexpected error: {e}"
-        GLib.idle_add(self.finish, job, result, error)
+        GLib.idle_add(self.finish, job, result, error, setup)
 
-    def finish(self, job, result, error):
+    def finish(self, job, result, error, setup):
         if job is self.job:  # otherwise a newer request has taken over
             self.stop_job()
             self.status.set_text(error or "")
             self.output.get_buffer().set_text(result or "")
             self.update_buttons()
+            if setup:
+                self.show_settings(error)
         return False
 
     def copy_result(self):
@@ -300,6 +457,7 @@ class App(Gtk.Application):
         self.menu = Gtk.Menu()
         for label, action in (("Open", lambda *_: self.popup.open()),
                               ("Rephrase selected text", lambda *_: self.open_selection()),
+                              ("Settings", lambda *_: self.open_settings()),
                               ("Quit", lambda *_: self.leave())):
             item = Gtk.MenuItem(label=label)
             item.connect("activate", action)
@@ -315,6 +473,10 @@ class App(Gtk.Application):
         elif "--background" not in args:
             self.popup.open()
         return 0
+
+    def open_settings(self):
+        self.popup.show_settings()
+        self.popup.open()
 
     def open_selection(self):
         # Selected text is in the X11 PRIMARY selection; nothing needs to be copied.
